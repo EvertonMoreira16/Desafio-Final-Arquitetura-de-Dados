@@ -1,0 +1,170 @@
+version: '3.8'
+
+services:
+  # Config Server (necessário para sharding)
+  mongodb-config1:
+    image: mongo:7.0
+    container_name: DesafioFinalArquitetoDados-config1
+    command: mongod --configsvr --replSet configrs --port 27017
+    ports:
+      - "27019:27017"
+    networks:
+      - amazonas-network
+    volumes:
+      - config1-data:/data/configdb
+      - config1-cfg:/data/config
+
+  mongodb-config2:
+    image: mongo:7.0
+    container_name: DesafioFinalArquitetoDados-config2
+    command: mongod --configsvr --replSet configrs --port 27017
+    ports:
+      - "27020:27017"
+    networks:
+      - amazonas-network
+    volumes:
+      - config2-data:/data/configdb
+      - config2-cfg:/data/config
+
+  mongodb-config3:
+    image: mongo:7.0
+    container_name: DesafioFinalArquitetoDados-config3
+    command: mongod --configsvr --replSet configrs --port 27017
+    ports:
+      - "27021:27017"
+    networks:
+      - amazonas-network
+    volumes:
+      - config3-data:/data/configdb
+      - config3-cfg:/data/config
+
+  # Shard 1 - Products (por categoria - padrão de acesso)
+  mongodb-shard1-primary:
+    image: mongo:7.0
+    container_name: DesafioFinalArquitetoDados-shard1-primary
+    command: mongod --shardsvr --replSet shard1rs --port 27017
+    ports:
+      - "27022:27017"
+    networks:
+      - amazonas-network
+    volumes:
+      - shard1-primary-data:/data/db
+    depends_on:
+      - mongodb-config1
+      - mongodb-config2
+      - mongodb-config3
+
+  mongodb-shard1-secondary:
+    image: mongo:7.0
+    container_name: DesafioFinalArquitetoDados-shard1-secondary
+    command: mongod --shardsvr --replSet shard1rs --port 27017
+    ports:
+      - "27023:27017"
+    networks:
+      - amazonas-network
+    volumes:
+      - shard1-secondary-data:/data/db
+    depends_on:
+      - mongodb-shard1-primary
+
+  mongodb-shard1-arbiter:
+    image: mongo:7.0
+    container_name: DesafioFinalArquitetoDados-shard1-arbiter
+    command: mongod --shardsvr --replSet shard1rs --port 27017
+    ports:
+      - "27024:27017"
+    networks:
+      - amazonas-network
+    volumes:
+      - shard1-arbiter-data:/data/db
+    depends_on:
+      - mongodb-shard1-primary
+
+  # Shard 2 - Orders (por data - padrão de acesso)
+  mongodb-shard2-primary:
+    image: mongo:7.0
+    container_name: DesafioFinalArquitetoDados-shard2-primary
+    command: mongod --shardsvr --replSet shard2rs --port 27017
+    ports:
+      - "27025:27017"
+    networks:
+      - amazonas-network
+    volumes:
+      - shard2-primary-data:/data/db
+    depends_on:
+      - mongodb-config1
+      - mongodb-config2
+      - mongodb-config3
+
+  mongodb-shard2-secondary:
+    image: mongo:7.0
+    container_name: DesafioFinalArquitetoDados-shard2-secondary
+    command: mongod --shardsvr --replSet shard2rs --port 27017
+    ports:
+      - "27026:27017"
+    networks:
+      - amazonas-network
+    volumes:
+      - shard2-secondary-data:/data/db
+    depends_on:
+      - mongodb-shard2-primary
+
+  mongodb-shard2-arbiter:
+    image: mongo:7.0
+    container_name: DesafioFinalArquitetoDados-shard2-arbiter
+    command: mongod --shardsvr --replSet shard2rs --port 27017
+    ports:
+      - "27027:27017"
+    networks:
+      - amazonas-network
+    volumes:
+      - shard2-arbiter-data:/data/db
+    depends_on:
+      - mongodb-shard2-primary
+
+  # Mongos Router (ponto de entrada para o cluster fragmentado)
+  mongos1:
+    image: mongo:7.0
+    container_name: DesafioFinalArquitetoDados-mongos1
+    command: mongos --configdb configrs/mongodb-config1:27017,mongodb-config2:27017,mongodb-config3:27017 --bind_ip_all --port 27017
+    ports:
+      - "27017:27017"
+    networks:
+      - amazonas-network
+    depends_on:
+      - mongodb-config1
+      - mongodb-config2
+      - mongodb-config3
+      - mongodb-shard1-primary
+      - mongodb-shard2-primary
+
+  # MongoDB Express (interface web para gerenciar o banco)
+  mongo-express:
+    image: mongo-express:latest
+    container_name: DesafioFinalArquitetoDados-mongo-express
+    ports:
+      - "8081:8081"
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://mongos1:27017/
+    networks:
+      - amazonas-network
+    depends_on:
+      - mongos1
+
+networks:
+  amazonas-network:
+    driver: bridge
+
+volumes:
+  config1-data:
+  config1-cfg:
+  config2-data:
+  config2-cfg:
+  config3-data:
+  config3-cfg:
+  shard1-primary-data:
+  shard1-secondary-data:
+  shard1-arbiter-data:
+  shard2-primary-data:
+  shard2-secondary-data:
+  shard2-arbiter-data:

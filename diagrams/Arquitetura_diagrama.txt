@@ -1,0 +1,135 @@
+================================================================================
+                    AMAZONAS E-COMMERCE - ARQUITETURA MONGODB
+                            Sharded Cluster Architecture
+================================================================================
+
+                           ┌──────────────────────┐
+                           │   MONGOS ROUTER      │
+                           │   (Query Router)     │
+                           │    Port: 27017       │
+                           └──────────┬───────────┘
+                                      │
+                    ┌─────────────────┼─────────────────┐
+                    │                 │                 │
+        ┌───────────▼──────────┐      │      ┌───────────▼──────────┐
+        │  CONFIG SERVER RS    │      │      │                      │
+        │  (Metadata Storage)  │      │      │                      │
+        └──────────────────────┘      │      │                      │
+                │                     │      │                      │
+    ┌───────────┼───────────┐         │      │                      │
+    │           │           │         │      │                      │
+┌───▼───┐  ┌───▼───┐  ┌───▼───┐     │      │                      │
+│ CFG-1 │  │ CFG-2 │  │ CFG-3 │     │      │                      │
+└───────┘  └───────┘  └───────┘     │      │                      │
+                                    │      │                      │
+                                    │      │                      │
+        ┌───────────────────────────┘      └──────────────────────┘
+        │                                         │
+        │                                         │
+┌───────▼───────────────┐            ┌───────────▼───────────────┐
+│   SHARD 1: PRODUCTS   │            │   SHARD 2: ORDERS         │
+│   Shard Key: category │            │   Shard Key: order_date   │
+│                       │            │                           │
+│   ┌─────────────────┐ │            │   ┌──────────────────┐   │
+│   │  REPLICA SET    │ │            │   │  REPLICA SET     │   │
+│   │  shard1rs       │ │            │   │  shard2rs        │   │
+│   └─────────────────┘ │            │   └──────────────────┘   │
+│           │           │            │           │              │
+│   ┌───────┼───────┐   │            │   ┌───────┼───────┐      │
+│   │       │       │   │            │   │       │       │      │
+│ ┌─▼──┐ ┌─▼──┐ ┌─▼──┐ │            │ ┌─▼──┐ ┌─▼──┐ ┌─▼──┐    │
+│ │ P1 │ │ S1 │ │ A1 │ │            │ │ P2 │ │ S2 │ │ A2 │    │
+│ └────┘ └────┘ └────┘ │            │ └────┘ └────┘ └────┘    │
+│ Primary Secondary Arbiter         │ Primary Secondary Arbiter│
+└───────────────────────────────────┘───────────────────────────┘
+
+Collections and Sharding:
+──────────────────────────
+┌─────────────────┬─────────────────┬──────────────────┐
+│   Collection    │    Shard Key    │      Shard       │
+├─────────────────┼─────────────────┼──────────────────┤
+│ customers       │ customer_id     │ Distributed      │
+│ products        │ category        │ Shard 1          │
+│ orders          │ order_date      │ Shard 2          │
+│ cart_items      │ customer_id     │ Distributed      │
+│ product_reviews │ product_id      │ Distributed      │
+└─────────────────┴─────────────────┴──────────────────┘
+
+Legend:
+───────
+P = Primary (read/write)
+S = Secondary (read only, replica)
+A = Arbiter (election only, no data)
+RS = Replica Set
+
+================================================================================
+                              DENORMALIZATION
+================================================================================
+
+ORDERS Collection - Embedded Documents:
+────────────────────────────────────────
+{
+  order_id: "ORD001",
+  customer_id: "CUST001",
+  
+  customer_info: {                    ← EMBEDDED (evita join)
+    name: "João Silva",
+    email: "joao@email.com"
+  },
+  
+  items: [                            ← EMBEDDED ARRAY (evita join)
+    {
+      product_id: "PROD001",
+      name: "Notebook Dell",
+      price: 3499.99,
+      quantity: 1
+    }
+  ],
+  
+  shipping_address: {                 ← COPIED (histórico)
+    street: "Rua das Flores, 123",
+    city: "São Paulo"
+  }
+}
+
+Benefits:
+- No JOINs required
+- Faster queries
+- Atomic updates
+- Historical data preserved
+
+================================================================================
+                            SCALABILITY STRATEGY
+================================================================================
+
+Horizontal Scaling:
+  ├── Add more shards dynamically
+  ├── Distribute data across shards
+  └── Support unlimited growth
+
+High Availability:
+  ├── Replica Sets with failover
+  ├── Automatic Primary election
+  └── No single point of failure
+
+Performance:
+  ├── Parallel queries across shards
+  ├── Read operations on secondaries
+  └── Load balancing built-in
+
+================================================================================
+                           DATA DISTRIBUTION
+================================================================================
+
+Products Collection (Shard 1):
+  Electronics → Shard 1, Chunk 1
+  Clothing    → Shard 1, Chunk 2
+  Books       → Shard 1, Chunk 3
+  Home        → Shard 1, Chunk 4
+
+Orders Collection (Shard 2):
+  2024-01 → 2024-06 → Shard 2, Chunk 1
+  2024-07 → 2024-12 → Shard 2, Chunk 2
+  ...
+
+================================================================================
